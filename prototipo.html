@@ -1,0 +1,150 @@
+<!--
+Escolha Sua Poltrona — escolha visual de poltrona de ônibus em 3D (protótipo)
+Autor: Ian Pinheiro (usa.developer) — projeto de aprendizado em soluções com IA.
+
+COMO FUNCIONA
+- Cena 3D (Three.js) do interior de um ônibus: arraste para olhar ao redor.
+- Toque numa poltrona livre para selecioná-la; poltronas ocupadas não respondem.
+- O painel mostra número, posição (janela/corredor) e preço da poltrona.
+- Confirmar gera um cartão de "poltrona reservada" — é demonstração,
+  nenhuma reserva ou pagamento real acontece.
+Estrutura: HTML + CSS no topo, cena 3D e lógica em JavaScript no fim.
+-->
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Escolha sua poltrona</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0e141b;--pn:rgba(14,20,27,.84);--ink:#f4efe6;--mute:#a3afbb;--acc:#ffb703;--free:#2a9d8f;--occ:#9a5757;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+.pill{background:var(--pn);backdrop-filter:blur(8px);border-radius:999px;padding:8px 14px;font-size:13px}
+#top{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.lg{display:flex;gap:12px}.lg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+#mv{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);display:flex;justify-content:space-between}
+button{font:inherit;font-weight:600;border:0;border-radius:999px;padding:15px 22px;color:var(--ink);background:var(--pn);backdrop-filter:blur(8px);min-height:52px;cursor:pointer}
+button.pri{background:var(--acc);color:#1b1300}
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);text-align:center;font-size:14px;color:var(--mute);pointer-events:none;transition:opacity .6s}
+#panel{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);background:var(--pn);backdrop-filter:blur(10px);border-radius:22px;padding:16px;transform:translateY(140%);transition:transform .5s cubic-bezier(.2,.8,.2,1);max-width:460px;margin:0 auto}
+#panel.on{transform:none}#panel b{font-size:22px;display:block}#panel span{color:var(--mute);font-size:14px}
+.row{display:flex;gap:10px;margin-top:14px}.row button{flex:1;padding:13px 10px}
+#toast{position:fixed;left:50%;top:70px;transform:translate(-50%,-20px);background:var(--occ);padding:10px 16px;border-radius:12px;opacity:0;transition:.3s;pointer-events:none;font-size:14px}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+body[data-m=focus] #mv,body[data-m=focus] #hint,body[data-m=wait] #mv{display:none}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;transition:opacity .9s,visibility .9s}
+#intro{background:rgba(14,20,27,.55);backdrop-filter:blur(6px)}#intro.off{opacity:0;visibility:hidden}
+#intro h1{font-size:clamp(40px,11vw,76px);line-height:.95;margin:0 0 14px;font-weight:800}
+#intro p{color:var(--mute);max-width:32ch;margin:0 auto 26px;line-height:1.5}
+#ticket{background:rgba(14,20,27,.8);backdrop-filter:blur(8px);opacity:0;visibility:hidden}#ticket.on{opacity:1;visibility:visible}
+.card{background:#f4efe6;color:#1b1300;border-radius:20px;padding:26px 28px;width:min(86vw,340px);transform:rotateX(90deg);transition:transform .8s cubic-bezier(.2,.9,.3,1.2)}
+#ticket.on .card{transform:none}.card h2{margin:0;font-size:15px;font-weight:600;color:#6b5a30}
+.card .n{font-size:84px;font-weight:800;line-height:1;margin:6px 0;color:#c98600}.card p{margin:4px 0;font-size:15px}.card small{display:block;margin:12px 0 16px;color:#7a6f58}
+.card button{background:#1b1300;color:#f4efe6;width:100%}
+</style></head><body data-m="wait">
+<div id="top"><div class="pill lg"><span><i style="background:var(--free)"></i>Livre</span><span><i style="background:var(--occ)"></i>Ocupada</span><span><i style="background:var(--acc)"></i>Sua escolha</span></div><div class="pill" id="row">Entrada</div></div>
+<div id="hint">Arraste para olhar ao redor e toque numa poltrona</div>
+<div id="mv"><button id="bw">Voltar</button><button id="fw" class="pri">Avançar</button></div>
+<div id="panel"><b id="pn"></b><span id="pd"></span><div class="row"><button id="no">Escolher outra</button><button id="ok" class="pri">Confirmar poltrona</button></div></div>
+<div id="toast"></div>
+<div id="intro" class="ov"><div><h1>Embarque<br>na viagem</h1><p>Entre no ônibus, caminhe pelo corredor e escolha onde quer sentar.</p><button id="go" class="pri">Entrar no ônibus</button></div></div>
+<div id="ticket" class="ov"><div class="card"><h2>Poltrona reservada</h2><div class="n" id="tn"></div><p id="td"></p><small>Demonstração: nenhuma reserva real foi feita.</small><button id="ch">Trocar de poltrona</button></div></div>
+<!-- ===== CENA 3D E LÓGICA =====
+  Three.js monta o interior do ônibus; cada poltrona é um objeto 3D
+  clicável (raycasting). O clique alterna o estado livre/selecionada
+  e atualiza o painel de detalhes e o total. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const L=16,ROWS=11,SP=1.15,Z0=2.6,$=id=>document.getElementById(id);
+const occupied=new Set([3,4,9,10,14,19,20,22,27,31,33,34,37,41]);
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0e141b);scene.fog=new THREE.Fog(0x0e141b,6,17);
+const cam=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,40);cam.rotation.order='YXZ';
+scene.add(new THREE.HemisphereLight(0xfff1d6,0x2a2f3a,1.15));const lamp=new THREE.PointLight(0xfff0cf,.9,9);scene.add(lamp);
+const M=c=>new THREE.MeshLambertMaterial({color:c}),B=c=>new THREE.MeshBasicMaterial({color:c});
+function mk(w,h,d,m,x,y,z,p){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);(p||scene).add(o);return o}
+const dark=M(0x22262d);
+// casco do ônibus
+const chrome=M(0xdadfe6),fc=document.createElement('canvas');fc.width=fc.height=64;
+{const x=fc.getContext('2d');x.fillStyle='#d8d8d8';x.fillRect(0,0,64,64);x.strokeStyle='#b4b4b4';x.lineWidth=3;for(let i=-64;i<128;i+=10){x.beginPath();x.moveTo(i,0);x.lineTo(i+64,64);x.stroke()}}
+const fab=new THREE.CanvasTexture(fc);fab.wrapS=fab.wrapT=THREE.RepeatWrapping;fab.repeat.set(2,2);
+const fl=document.createElement('canvas');fl.width=fl.height=64;
+{const x=fl.getContext('2d');x.fillStyle='#2b2f36';x.fillRect(0,0,64,64);x.strokeStyle='#3d424c';x.lineWidth=4;for(let i=0;i<64;i+=16){x.beginPath();x.moveTo(i,0);x.lineTo(i,64);x.stroke()}}
+const flt=new THREE.CanvasTexture(fl);flt.wrapS=flt.wrapT=THREE.RepeatWrapping;flt.repeat.set(3,L*1.5);
+mk(2.6,.05,L,new THREE.MeshLambertMaterial({map:flt}),0,0,L/2);mk(.62,.06,L,M(0x6b7380),0,.01,L/2);
+[-.31,.31].forEach(x=>mk(.03,.065,L,B(0xe0b400),x,.012,L/2));
+[-1,1].forEach(s=>{mk(.05,.95,L,M(0x3b4654),s*1.3,.475,L/2);mk(.05,1.25,L,M(0xe6dcc8),s*1.3,1.575,L/2);mk(.2,.03,L,B(0xfff3c4),s*.55,2.16,L/2);
+mk(.42,.05,L-3.6,M(0xb9c0c8),s*1.03,1.96,L/2+.3);mk(.02,.14,L-3.6,M(0x9aa3ad),s*.82,2.02,L/2+.3);
+const p=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,L-3.4,8),chrome);p.rotation.x=Math.PI/2;p.position.set(s*.3,2.1,L/2+.3);scene.add(p);
+for(let r=0;r<ROWS;r+=2){const v=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,2.1,8),chrome);v.position.set(s*.3,1.05,Z0+r*SP-.55);scene.add(v)}});
+mk(2.6,.05,L,M(0xece6d8),0,2.2,L/2);mk(2.6,2.2,.05,M(0x2b2f36),0,1.1,L);
+// vidros com cortina e paisagem em movimento
+const cv=document.createElement('canvas');cv.width=512;cv.height=128;const g=cv.getContext('2d');
+const gr=g.createLinearGradient(0,0,0,128);gr.addColorStop(0,'#6fb1ff');gr.addColorStop(.62,'#ffd9a0');g.fillStyle=gr;g.fillRect(0,0,512,128);
+g.fillStyle='#2f6b45';g.fillRect(0,92,512,36);
+for(let i=0;i<26;i++){const h=24+Math.random()*30;g.fillStyle=i%2?'#1f5233':'#2a6a41';g.beginPath();g.ellipse(Math.random()*512,96-h/3,10+Math.random()*8,h/2+8,0,0,7);g.fill()}
+const wt=new THREE.CanvasTexture(cv);wt.wrapS=THREE.RepeatWrapping;const wm=new THREE.MeshBasicMaterial({map:wt}),fr=M(0x20242b),cu=new THREE.MeshLambertMaterial({color:0x7c2d3a,side:THREE.DoubleSide});
+for(let r=0;r<ROWS;r++)[-1,1].forEach(s=>{const z=Z0+r*SP,pl=(w,h,m,x,y,zz)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);o.position.set(s*x,y,zz);o.rotation.y=-s*Math.PI/2;scene.add(o)};
+pl(1.06,.82,fr,1.274,1.45,z);pl(.95,.7,wm,1.27,1.45,z);pl(.34,.72,cu,1.262,1.45,z+.3)});
+const ws=new THREE.Mesh(new THREE.PlaneGeometry(2.4,1.2),wm);ws.position.set(0,1.45,.03);ws.rotation.y=Math.PI;scene.add(ws);
+mk(2.6,.8,.6,dark,0,.4,.3);const wheel=new THREE.Mesh(new THREE.TorusGeometry(.2,.03,8,20),dark);wheel.position.set(-.6,1.0,.7);wheel.rotation.x=-.9;scene.add(wheel);
+// poltronas com cantos arredondados, tecido, apoio branco e encosto que reclina
+function rb(w,h,d,r,m){const s=new THREE.Shape(),x=-w/2,y=-h/2;s.moveTo(x+r,y);s.lineTo(x+w-r,y);s.quadraticCurveTo(x+w,y,x+w,y+r);s.lineTo(x+w,y+h-r);s.quadraticCurveTo(x+w,y+h,x+w-r,y+h);s.lineTo(x+r,y+h);s.quadraticCurveTo(x,y+h,x,y+h-r);s.lineTo(x,y+r);s.quadraticCurveTo(x,y,x+r,y);
+const q=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:.012,bevelThickness:.012,bevelSegments:2,curveSegments:4});q.translate(0,0,-d/2);return new THREE.Mesh(q,m)}
+function lab(n,col){const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');x.fillStyle=col;x.beginPath();x.arc(32,32,30,0,7);x.fill();x.fillStyle='#fff';x.font='700 32px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(n,32,34);return new THREE.CanvasTexture(c)}
+const ST={free:[0x2a9d8f,'#1d6f65'],occ:[0x7a4747,'#5a3434'],sel:[0xffb703,'#c98600']};
+function paint(s,k){s.userData.m.color.setHex(ST[k][0]);s.userData.l.material.map=lab(s.userData.n,ST[k][1]);s.userData.l.material.needsUpdate=true}
+const seats=[],white=M(0xf1ece0);let me=null;
+for(let r=0;r<ROWS;r++)[-1,-.5,.5,1].forEach((x,c)=>{const n=r*4+c+1,g=new THREE.Group();g.position.set(x,0,Z0+r*SP);scene.add(g);const m=new THREE.MeshLambertMaterial({color:0x2a9d8f,map:fab});
+const add=(o,x,y,z,p)=>{o.position.set(x,y,z);(p||g).add(o);return o};
+add(rb(.46,.1,.46,.04,m),0,.46,0);const bk=new THREE.Group();bk.position.set(0,.52,.2);g.add(bk);
+add(rb(.46,.64,.1,.08,m),0,.32,0,bk);add(rb(.42,.6,.03,.07,dark),0,.32,.07,bk);add(rb(.32,.2,.09,.05,m),0,.78,0,bk);add(rb(.34,.14,.02,.04,white),0,.76,-.055,bk);
+const l=new THREE.Mesh(new THREE.PlaneGeometry(.2,.2),new THREE.MeshBasicMaterial({transparent:true}));l.rotation.y=Math.PI;add(l,0,.3,-.064,bk);
+add(new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.4,8),dark),0,.22,0);add(rb(.06,.06,.4,.02,dark),-Math.sign(x)*.24,.66,.02);
+g.userData={n,r,c,m,l,bk,occ:occupied.has(n),rec:0,tr:0,pop:0};paint(g,g.userData.occ?'occ':'free');seats.push(g)});
+function sit(s){me=new THREE.Group();const sh=M(0x3a4a9a),a=(gm,x,y,z,mt)=>{const o=new THREE.Mesh(gm,mt||sh);o.position.set(x,y,z);me.add(o);return o};
+a(new THREE.CylinderGeometry(.16,.18,.5,12),0,.8,-.03);a(new THREE.SphereGeometry(.12,16,12),0,1.17,-.04,M(0xc68a62));
+[-.12,.12].forEach(x=>{a(new THREE.CylinderGeometry(.07,.07,.4,8),x,.58,-.27,M(0x23262d)).rotation.x=Math.PI/2;a(new THREE.CylinderGeometry(.06,.06,.4,8),x,.38,-.46,M(0x23262d))});
+me.position.copy(s.position);scene.add(me)}
+const mark=new THREE.Mesh(new THREE.ConeGeometry(.09,.2,12),B(0xffb703));mark.rotation.x=Math.PI;mark.visible=false;scene.add(mark);
+const glow=new THREE.PointLight(0xffb703,1.3,2.6);glow.visible=false;scene.add(glow);
+// câmera e animação
+const cs={x:0,y:1.75,z:.7,yaw:0,pitch:-.05};let mode='wait',tw=null,sel=null,done=false,mv=0,bob=0,lastRow='';
+const setM=m=>{mode=m;document.body.dataset.m=m};
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+function go(to,ms,cb){tw={f:{...cs},t:to,s:performance.now(),ms,cb}}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
+function info(s){const u=s.userData,w=u.c%3==0?'Janela':'Corredor';return[`Poltrona ${String(u.n).padStart(2,'0')}`,`${w} · lado ${u.c<2?'esquerdo':'direito'} · fileira ${u.r+1}`]}
+function choose(s){if(done||mode==='wait')return;const u=s.userData;
+if(u.occ){toast(`A poltrona ${u.n} já está ocupada`);return}
+if(sel){paint(sel,'free');sel.userData.tr=0}sel=s;paint(s,'sel');u.tr=.2;u.pop=1;$('hint').style.opacity=0;
+mark.visible=glow.visible=true;glow.position.set(s.position.x,1.7,s.position.z-.2);
+const[a,b]=info(s);$('pn').textContent=a;$('pd').textContent=b;$('panel').classList.add('on');setM('focus');
+const cx=s.position.x<0?-.12:.12,cy=1.9,cz=s.position.z-1.05,dx=s.position.x-cx,dz=s.position.z-cz;
+go({x:cx,y:cy,z:cz,yaw:Math.atan2(dx,dz),pitch:Math.atan2(.8-cy,Math.hypot(dx,dz))},1100)}
+function release(){if(sel){paint(sel,'free');sel.userData.tr=0}if(me){scene.remove(me);me=null}sel=null;mark.visible=glow.visible=false;$('panel').classList.remove('on');setM('free');go({x:0,y:1.6,yaw:0,pitch:-.03},900)}
+$('no').onclick=release;
+$('ok').onclick=()=>{done=true;sit(sel);$('panel').classList.remove('on');const[a,b]=info(sel);$('tn').textContent=sel.userData.n;$('td').textContent=b;$('ticket').classList.add('on')};
+$('ch').onclick=()=>{done=false;$('ticket').classList.remove('on');release()};
+$('go').onclick=()=>{$('intro').classList.add('off');cs.yaw=0;go({z:1.5,y:1.6,pitch:-.03},2400,()=>setM('free'));setM('walk')};
+// controles
+const cvs=R.domElement;let dn=null;
+cvs.addEventListener('pointerdown',e=>{dn={x:e.clientX,y:e.clientY,t:performance.now(),m:0}});
+cvs.addEventListener('pointermove',e=>{if(!dn)return;const dx=e.clientX-dn.x,dy=e.clientY-dn.y;dn.m=Math.max(dn.m,Math.hypot(dx,dy));
+if(mode==='free'&&dn.m>6){cs.yaw=Math.max(-1.2,Math.min(1.2,cs.yaw+(e.movementX||0)*.005));cs.pitch=Math.max(-.6,Math.min(.6,cs.pitch+(e.movementY||0)*.004));$('hint').style.opacity=0}});
+cvs.addEventListener('pointerup',e=>{if(dn&&dn.m<8&&performance.now()-dn.t<600&&!tw){const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1),cam);const h=ray.intersectObjects(seats,true)[0];if(h){let o=h.object;while(!o.userData.n)o=o.parent;choose(o)}}dn=null});
+cvs.addEventListener('wheel',e=>{if(mode==='free')cs.z+=e.deltaY*.004},{passive:true});
+[['fw',1],['bw',-1]].forEach(([id,d])=>{const b=$(id);b.onpointerdown=()=>{mv=d;$('hint').style.opacity=0};['onpointerup','onpointerleave','onpointercancel'].forEach(k=>b[k]=()=>mv=0)});
+addEventListener('keydown',e=>{if(/^(ArrowUp|w)$/i.test(e.key))mv=1;if(/^(ArrowDown|s)$/i.test(e.key))mv=-1});addEventListener('keyup',()=>mv=0);
+addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+// laço principal
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;let t0=performance.now();
+(function loop(now){requestAnimationFrame(loop);const dt=Math.min(.05,(now-t0)/1000);t0=now;
+if(!still)wt.offset.x+=dt*.06;wheel.rotation.z+=dt*.2;
+if(tw){const k=Math.min(1,(now-tw.s)/tw.ms),e=ease(k);for(const p in tw.t)cs[p]=tw.f[p]+(tw.t[p]-tw.f[p])*e;if(k===1){const c=tw.cb;tw=null;c&&c()}}
+else if(mode==='free'&&mv){cs.z=Math.max(1.2,Math.min(L-1.4,cs.z+mv*dt*2.4));bob+=dt*9}
+seats.forEach(s=>{const u=s.userData;u.rec+=(u.tr-u.rec)*Math.min(1,dt*5);u.bk.rotation.x=u.rec;if(u.pop>0){u.pop=Math.max(0,u.pop-dt*1.3);s.position.y=Math.abs(Math.sin(u.pop*10))*.05*u.pop}});const yaw=mode==='wait'?Math.sin(now*.0004)*.3:cs.yaw,by=mode==='free'&&mv?Math.sin(bob)*.025:(tw&&mode==='walk'?Math.sin(now*.009)*.02:0);
+cam.position.set(cs.x,cs.y+by,cs.z);cam.rotation.set(cs.pitch,Math.PI+yaw,0);lamp.position.set(cs.x,2,cs.z+.5);
+if(sel){mark.position.set(sel.position.x,1.75+Math.sin(now*.005)*.06,sel.position.z+.1)}
+const r=cs.z<Z0-.6?'Entrada':`Fileira ${Math.max(1,Math.min(ROWS,Math.round((cs.z-Z0)/SP)+1))} de ${ROWS}`;if(r!==lastRow){lastRow=r;$('row').textContent=r}
+R.render(scene,cam)})(t0);
+</script></body></html>
